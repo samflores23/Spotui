@@ -174,10 +174,22 @@ class PlaybackService : MediaLibraryService() {
 
         override fun hasNextMediaItem() = true
         override fun hasPreviousMediaItem() = true
+
         override fun seekToNext() = advance(forward = true)
         override fun seekToNextMediaItem() = advance(forward = true)
-        override fun seekToPrevious() = advance(forward = false)
-        override fun seekToPreviousMediaItem() = advance(forward = false)
+
+        override fun seekToPrevious() = handlePrevious()
+        override fun seekToPreviousMediaItem() = handlePrevious()
+    }
+
+    private fun handlePrevious() {
+        val player = SongPlayer.exoPlayer ?: return
+
+        if (player.currentPosition > PREVIOUS_RESTART_THRESHOLD_MS) {
+            player.seekTo(0)
+        } else {
+            advance(forward = false)
+        }
     }
 
     /** Advance the in-app queue one step in the given direction and start it. */
@@ -258,6 +270,7 @@ class PlaybackService : MediaLibraryService() {
         const val NODE_DOWNLOADS = "downloads"
         const val NODE_PLAYLISTS = "playlists"
         const val NODE_ALBUMS = "albums"
+        const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
     }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {

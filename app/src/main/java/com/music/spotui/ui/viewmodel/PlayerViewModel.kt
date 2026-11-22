@@ -247,10 +247,21 @@ class PlayerViewModel @Inject constructor(private val currentSongState: CurrentS
     // Function to play the previous song in the album
     fun playPreviousSong(queueSongs : List<SongsModel>, context: Context) {
         if (queueSongs.isEmpty()) return
+
         val cur = currentPositionIn(queueSongs)
-        val prevIdx = if (cur > 0) cur - 1 else queueSongs.size - 1
+        val position = SongPlayer.getCurrentPosition()
+
+        if (position > 3_000L) {
+            // Restart the current song.
+            SongPlayer.seekTo(0L)
+            return
+        }
+
+        val prevIdx = if (cur > 0) cur - 1 else queueSongs.lastIndex
+
         val previousSong = queueSongs[prevIdx]
         updateSongState(previousSong.coverUri, previousSong.title, previousSong.singer, true, previousSong.id, prevIdx, previousSong.album)
+
         SongPlayer.playSong(previousSong.url, context)
     }
 
