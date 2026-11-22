@@ -1,8 +1,10 @@
 package com.music.spotui.di
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -1278,9 +1280,11 @@ object SongPlayer {
 
     private fun buildAudioAttributes() =
         androidx.media3.common.AudioAttributes.Builder()
-            .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
             .build()
+
+    fun getAudioSessionId(): Int = exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
 
     /**
      * Build an ExoPlayer that reads through the shared media cache (so preloaded intro
@@ -1312,6 +1316,8 @@ object SongPlayer {
                         ),
                     ).build()
         }
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audioSessionId = audioManager.generateAudioSessionId()
         val p = ExoPlayer.Builder(context)
             .setMediaSourceFactory(
                 androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
@@ -1324,6 +1330,7 @@ object SongPlayer {
             .setAudioAttributes(buildAudioAttributes(), handleAudioFocus)
             .setHandleAudioBecomingNoisy(handleAudioFocus)
             .build()
+            .apply { setAudioSessionId(audioSessionId) }
         return p to filter
     }
 

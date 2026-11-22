@@ -2,6 +2,7 @@ package com.music.spotui.ui.notification
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.AudioEffect
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -60,6 +61,12 @@ class PlaybackService : MediaLibraryService() {
     private val queueByTrackId = java.util.concurrent.ConcurrentHashMap<String, List<SongsModel>>()
     private var webPlayer: WebMediaPlayer? = null
     private var showingWeb = false
+    private var effectSessionPlayer: Player? = null
+    private var openEffectSessionId = C.AUDIO_SESSION_ID_UNSET
+    private val effectPlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updateEffectSession()
+        override fun onPlaybackStateChanged(playbackState: Int) = updateEffectSession()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -67,6 +74,7 @@ class PlaybackService : MediaLibraryService() {
         // Let the player advance the in-app queue itself during a crossfade.
         SongPlayer.bindState(currentSongState)
         val base = SongPlayer.exoPlayer ?: return
+        bindEffectSessionPlayer(base)
 
         // Tapping the notification opens the app (back on the Now Playing screen).
         val activityIntent = Intent(this, MainActivity::class.java).apply {
@@ -86,6 +94,7 @@ class PlaybackService : MediaLibraryService() {
         // When a crossfade promotes a new ExoPlayer instance, re-bind the session to it
         // (runs on the main thread; setPlayer is the supported way to swap a session's player).
         SongPlayer.onPlayerSwapped = { newPlayer ->
+            bindEffectSessionPlayer(newPlayer)
             if (!showingWeb) mediaSession?.player = wrap(newPlayer)
         }
 
@@ -113,14 +122,60 @@ class PlaybackService : MediaLibraryService() {
     /** Point the media session at whichever engine is currently producing audio. */
     private fun syncSessionPlayer() {
         val wantWeb = SongPlayer.webPlaybackActive()
-        if (wantWeb == showingWeb) return
+        if (wantWeb == showingWeb) {
+            updateEffectSession()
+            return
+        }
         showingWeb = wantWeb
+        updateEffectSession()
         val session = mediaSession ?: return
         session.player = if (wantWeb) {
             webPlayer ?: return
         } else {
             wrap(SongPlayer.exoPlayer ?: return)
         }
+    }
+
+    /** Advertise the active platform AudioTrack session so installed effect apps can attach. */
+    private fun bindEffectSessionPlayer(player: Player) {
+        effectSessionPlayer?.removeListener(effectPlayerListener)
+        effectSessionPlayer = player
+        player.addListener(effectPlayerListener)
+        updateEffectSession()
+    }
+
+    private fun updateEffectSession() {
+        val activePlayer = effectSessionPlayer
+        // Keep the session advertised during brief buffering/paused gaps between tracks.
+        val sessionId = if (!showingWeb && activePlayer != null) {
+            runCatching { (activePlayer as? androidx.media3.exoplayer.ExoPlayer)?.audioSessionId }
+                .getOrNull() ?: C.AUDIO_SESSION_ID_UNSET
+        } else {
+            C.AUDIO_SESSION_ID_UNSET
+        }
+        if (sessionId == openEffectSessionId) return
+        closeEffectSession()
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
+        sendBroadcast(
+            Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            },
+        )
+        openEffectSessionId = sessionId
+    }
+
+    private fun closeEffectSession() {
+        val sessionId = openEffectSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
+        sendBroadcast(
+            Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+            },
+        )
+        openEffectSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 
     /** Wrap an ExoPlayer so the media session routes next/previous to our in-app queue
@@ -434,6 +489,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        closeEffectSession()
+        effectSessionPlayer?.removeListener(effectPlayerListener)
+        effectSessionPlayer = null
         SongPlayer.onPlayerSwapped = null
         SongPlayer.onStreamFailed = null
         SongPlayer.onTrackEnded = null
