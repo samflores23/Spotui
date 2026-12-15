@@ -40,6 +40,11 @@ class CurrentSongState @Inject constructor() {
         // id, so a track listed twice (e.g. in a playlist) is queued once.
         val songs = queue.distinctBy { it.id }
         _queue.value = songs
+        registerForPlayback(songs)
+    }
+
+    /** Give the stream resolvers each track's metadata, keyed by its play query. */
+    fun registerForPlayback(songs: List<SongsModel>) {
         // Seed the lossless resolver: map each track's play query → its Spotify id so
         // SongPlayer can resolve a FLAC stream from a play site that only has the query.
         SongPlayer.registerLossless(songs.map { it.url to it.spotifyTrackId })
@@ -73,6 +78,7 @@ class CurrentSongState @Inject constructor() {
     // Original queue order, kept while shuffle is on so turning it off restores
     // the list instead of leaving it permanently scrambled.
     private var unshuffledQueue: List<SongsModel>? = null
+    private var lastYearPlayKey: String? = null
 
     /**
      * Toggling shuffle reorders the queue ONCE: the current track stays where it
@@ -171,6 +177,14 @@ class CurrentSongState @Inject constructor() {
                     image = coverUri,
                 ),
             )
+            // Wrapped's yearly counts; a resumed or re-selected song isn't a new play.
+            val playKey = "$songId"
+            if (playKey != lastYearPlayKey) {
+                lastYearPlayKey = playKey
+                com.music.spotui.data.preferences.recordYearPlay(
+                    com.music.spotui.MyApplication.instance, title, singer, coverUri,
+                )
+            }
         }
     }
 }
